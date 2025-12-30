@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Al-Qur'an Murojaah Helper</title>
+    <link href="https://fonts.googleapis.com/css2?family=Amiri&family=Plus+Jakarta+Sans:wght@400;600&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #1a4d2e;
+            --secondary: #4f6f52;
+            --bg: #f5f5f5;
+            --white: #ffffff;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--bg);
+            margin: 0; padding: 15px;
+            display: flex; justify-content: center;
+        }
+
+        .app-card {
+            background: var(--white);
+            width: 100%;
+            max-width: 600px;
+            border-radius: 24px;
+            padding: 24px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.08);
+        }
+
+        .header { text-align: center; margin-bottom: 20px; }
+        .header h2 { color: var(--primary); margin: 0; }
+
+        .selector-box { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 20px; }
+        
+        select {
+            padding: 12px; border: 1.5px solid #eee; border-radius: 12px;
+            font-size: 0.9rem; outline: none; background: #fafafa;
+        }
+
+        .quran-container {
+            background: #fffdf5;
+            border: 2px solid #e9edc9;
+            border-radius: 16px;
+            padding: 25px;
+            min-height: 200px;
+            max-height: 400px;
+            overflow-y: auto;
+            text-align: right;
+            direction: rtl;
+            margin-bottom: 20px;
+        }
+
+        .ayah-item {
+            font-family: 'Amiri', serif;
+            font-size: 1.8rem;
+            line-height: 2.5;
+            color: #2c3e50;
+            margin-bottom: 15px;
+            border-bottom: 1px solid #f0f0f0;
+            padding-bottom: 10px;
+        }
+
+        .record-control {
+            background: #f8f9fa;
+            border-radius: 20px;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .btn-main {
+            width: 70px; height: 70px; border-radius: 50%;
+            border: none; cursor: pointer;
+            display: flex; align-items: center; justify-content: center;
+            margin: 0 auto 10px; transition: 0.3s;
+        }
+
+        .btn-record { background: #e74c3c; color: white; box-shadow: 0 4px 15px rgba(231, 76, 60, 0.4); }
+        .btn-stop { background: #2c3e50; color: white; }
+        
+        .recording-pulse { animation: pulse 1.5s infinite; }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.1); } 100% { transform: scale(1); } }
+
+        audio { width: 100%; margin-top: 15px; border-radius: 8px; }
+        .status { font-size: 0.85rem; color: #666; margin-top: 5px; }
+    </style>
+</head>
+<body>
+
+<div class="app-card">
+    <div class="header">
+        <h2>Murojaah Tracker</h2>
+    </div>
+
+    <div class="selector-box">
+        <select id="surahSelect">
+            <option value="">Pilih Surah...</option>
+        </select>
+        <select id="juzSelect">
+            <option value="">Pilih Juz...</option>
+        </select>
+    </div>
+
+    <div class="quran-container" id="quranView">
+        <p style="text-align:center; direction:ltr; color:#999; font-style:italic;">Pilih surah untuk menampilkan ayat...</p>
+    </div>
+
+    <div class="record-control">
+        <button id="recordBtn" class="btn-main btn-record">
+            <svg width="30" height="30" fill="currentColor" viewBox="0 0 16 16"><path d="M5 3a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0V3z"/><path d="M3.5 6.5A.5.5 0 0 1 4 7v1a4 4 0 0 0 8 0V7a.5.5 0 0 1 1 0v1a5 5 0 0 1-4.5 4.975V15h3a.5.5 0 0 1 0 1h-7a.5.5 0 0 1 0-1h3v-2.025A5 5 0 0 1 3 8V7a.5.5 0 0 1 .5-.5z"/></svg>
+        </button>
+        <div id="status" class="status">Klik tombol untuk merekam hafalan</div>
+        <audio id="audioPlayback" controls style="display:none;"></audio>
+    </div>
+</div>
+
+<script>
+    const surahSelect = document.getElementById('surahSelect');
+    const quranView = document.getElementById('quranView');
+    const recordBtn = document.getElementById('recordBtn');
+    const audioPlayback = document.getElementById('audioPlayback');
+    const statusText = document.getElementById('status');
+
+    let mediaRecorder;
+    let audioChunks = [];
+
+    // 1. Ambil Daftar Surah dari API
+    async function loadSurah() {
+        try {
+            const res = await fetch('https://equran.id/api/v2/surat');
+            const data = await res.json();
+            data.data.forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s.nomor;
+                opt.textContent = `${s.nomor}. ${s.namaLatin}`;
+                surahSelect.appendChild(opt);
+            });
+        } catch (e) { console.error("Gagal ambil surah"); }
+    }
+
+    // 2. Ambil Ayat saat Surah dipilih
+    surahSelect.addEventListener('change', async (e) => {
+        if(!e.target.value) return;
+        quranView.innerHTML = "Memuat ayat...";
+        try {
+            const res = await fetch(`https://equran.id/api/v2/surat/${e.target.value}`);
+            const data = await res.json();
+            quranView.innerHTML = data.data.ayat.map(a => 
+                `<div class="ayah-item">${a.teksArab} <span style="font-size: 0.8rem; color: #999;">(${a.nomorAyat})</span></div>`
+            ).join('');
+        } catch (e) { quranView.innerHTML = "Gagal memuat ayat."; }
+    });
+
+    // 3. Logika Perekaman
+    recordBtn.addEventListener('click', async () => {
+        if (!mediaRecorder || mediaRecorder.state === "inactive") {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                
+                mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+                mediaRecorder.onstop = () => {
+                    const blob = new Blob(audioChunks, { type: 'audio/webm' });
+                    audioPlayback.src = URL.createObjectURL(blob);
+                    audioPlayback.style.display = 'block';
+                    audioChunks = [];
+                };
+
+                mediaRecorder.start();
+                recordBtn.classList.replace('btn-record', 'btn-stop');
+                recordBtn.classList.add('recording-pulse');
+                statusText.innerText = "Merekam... Silakan baca ayat di atas.";
+            } catch (err) {
+                alert("Izin mikrofon ditolak atau browser tidak mendukung.");
+                statusText.innerText = "Gagal akses mikrofon.";
+            }
+        } else {
+            mediaRecorder.stop();
+            recordBtn.classList.replace('btn-stop', 'btn-record');
+            recordBtn.classList.remove('recording-pulse');
+            statusText.innerText = "Rekaman tersimpan. Silakan putar ulang.";
+        }
+    });
+
+    loadSurah();
+</script>
+</body>
+</html>
